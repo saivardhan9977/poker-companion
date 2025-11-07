@@ -1,0 +1,291 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Proxy Control</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      background: #0e1328;
+      color: #e8ecff;
+      margin: 0;
+      padding: 16px;
+    }
+    h2, h3 { margin-top: 10px; text-align: center; }
+    .bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .section {
+      border-radius: 12px;
+      padding: 12px;
+      margin-top: 10px;
+    }
+    .handSection { background: #1a1f46; }
+    .tableSection { background: #121634; border: 2px solid #3b4eb6; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+      margin: 12px 0;
+    }
+    .slot {
+      background: #161b3a;
+      padding: 12px;
+      border-radius: 12px;
+      text-align: center;
+      min-height: 48px;
+      cursor: pointer;
+      transition: 0.2s;
+      font-size: 1.1em;
+      user-select: none;
+    }
+    .slot:hover { background: #212c66; }
+    .slot.selected { outline: 3px solid #00c6ff; background: #1b2d5e; }
+    .picker {
+      background: #0f1430;
+      padding: 18px;
+      border-radius: 12px;
+      margin-top: 16px;
+      text-align: center;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 12px 0;
+      justify-content: center;
+    }
+    .pill {
+      padding: 14px 20px;
+      border-radius: 10px;
+      background: #222a5a;
+      cursor: pointer;
+      font-size: 1.4em;
+      transition: 0.2s;
+      user-select: none;
+    }
+    .pill.active { background: #00c6ff; color: #001018; }
+    .red { color: #ff4f6a; }
+    .black { color: #e8ecff; }
+    button {
+      padding: 10px 16px;
+      border: none;
+      border-radius: 8px;
+      background: #7aa2ff;
+      color: #0a0a12;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .warn { background: #ff5a66; color: #fff; }
+    .controls { display: flex; gap: 10px; justify-content: center; margin-top: 14px; flex-wrap: wrap; }
+    select { padding: 8px; border-radius: 8px; border: none; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div><b>Logged in as Proxy</b></div>
+    <a href="/logout" style="color:#9fb4ff">Logout</a>
+  </div>
+
+  <h2>Proxy Control Panel</h2>
+
+  <div class="picker">
+    <b>Total hand cards (remote player):</b>
+    <select id="totalCards">
+      <option value="0">— select —</option>
+      <option>2</option><option>3</option><option>4</option><option>5</option>
+    </select>
+    <button id="applyTotal">Apply</button>
+  </div>
+
+  <div class="section handSection">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h3>Remote Player Hand</h3>
+      <button id="maskToggle" style="background:#ffaf3b;color:#000">🔒 Mask Cards</button>
+    </div>
+    <div id="hand" class="grid"></div>
+  </div>
+
+  <div class="section tableSection">
+    <h3>Table (5 community cards)</h3>
+    <div id="table" class="grid"></div>
+  </div>
+
+  <div class="picker">
+    <h3>Card Picker</h3>
+    <div><b>Rank:</b></div>
+    <div class="row" id="ranks"></div>
+
+    <div><b>Suit:</b></div>
+    <div class="row" id="suits"></div>
+
+    <div class="controls">
+      <button id="undo">↩️ Undo</button>
+      <button id="restart" class="warn">🔄 Restart Game</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+
+    const handDiv = document.getElementById("hand");
+    const tableDiv = document.getElementById("table");
+    const ranksDiv = document.getElementById("ranks");
+    const suitsDiv = document.getElementById("suits");
+    const totalSel = document.getElementById("totalCards");
+    const btnApply = document.getElementById("applyTotal");
+    const btnUndo = document.getElementById("undo");
+    const btnRestart = document.getElementById("restart");
+    const maskToggle = document.getElementById("maskToggle");
+
+    let selectedSlot = null;
+    let selectedType = null;
+    let pickedRank = null, pickedSuit = null;
+    let state = { totalCards: 0, remoteHand: [], tableCards: [] };
+    let masked = false;
+    let pin = null;
+
+    const ranks = ["A","2","3","4","5","6","7","8","9","10","J","Q","K"];
+    const suits = [
+      { s: "♠", color: "black" },
+      { s: "♣", color: "black" },
+      { s: "♥", color: "red" },
+      { s: "♦", color: "red" }
+    ];
+
+    // Prompt PIN setup
+    function askPin() {
+      while(true){
+        const entered = prompt("Set a 4-digit PIN to protect card visibility:");
+        if(!entered) continue;
+        if(/^[0-9]{4}$/.test(entered)) {
+          pin = entered;
+          alert("PIN set successfully.");
+          break;
+        } else {
+          alert("Invalid PIN. Please enter exactly 4 digits.");
+        }
+      }
+    }
+
+    askPin(); // ask immediately on login
+
+    function buildPicker() {
+      ranksDiv.innerHTML = "";
+      suitsDiv.innerHTML = "";
+      ranks.forEach(r => {
+        const b = document.createElement("div");
+        b.className = "pill";
+        b.textContent = r;
+        b.onclick = () => {
+          pickedRank = r;
+          document.querySelectorAll("#ranks .pill").forEach(x => x.classList.remove("active"));
+          b.classList.add("active");
+          trySetCard();
+        };
+        ranksDiv.appendChild(b);
+      });
+      suits.forEach(su => {
+        const b = document.createElement("div");
+        b.className = `pill ${su.color}`;
+        b.textContent = su.s;
+        b.onclick = () => {
+          pickedSuit = su.s;
+          document.querySelectorAll("#suits .pill").forEach(x => x.classList.remove("active"));
+          b.classList.add("active");
+          trySetCard();
+        };
+        suitsDiv.appendChild(b);
+      });
+    }
+
+    function render() {
+      handDiv.innerHTML = "";
+      for (let i = 0; i < (state.totalCards || 0); i++) {
+        const v = state.remoteHand[i] || "—";
+        const d = document.createElement("div");
+        d.className = "slot";
+        d.textContent = masked ? "🔒" : v;
+        d.onclick = () => selectSlot("hand", i, d);
+        if (selectedType === "hand" && selectedSlot === i) d.classList.add("selected");
+        handDiv.appendChild(d);
+      }
+
+      tableDiv.innerHTML = "";
+      for (let i = 0; i < 5; i++) {
+        const v = state.tableCards[i] || "—";
+        const d = document.createElement("div");
+        d.className = "slot";
+        d.textContent = v;
+        d.onclick = () => selectSlot("table", i, d);
+        if (selectedType === "table" && selectedSlot === i) d.classList.add("selected");
+        tableDiv.appendChild(d);
+      }
+    }
+
+    function selectSlot(type, i, el) {
+      selectedType = type;
+      selectedSlot = i;
+      document.querySelectorAll(".slot").forEach(x => x.classList.remove("selected"));
+      el.classList.add("selected");
+    }
+
+    function trySetCard() {
+      if (selectedSlot == null || !pickedRank || !pickedSuit) return;
+      const card = pickedRank + pickedSuit;
+      socket.emit("setCard", { target: selectedType, index: selectedSlot, card });
+      pickedRank = pickedSuit = null;
+      document.querySelectorAll(".pill").forEach(x => x.classList.remove("active"));
+    }
+
+    // Toggle Mask
+    maskToggle.onclick = () => {
+      if (!masked) {
+        masked = true;
+        maskToggle.textContent = "🙈 Unmask Cards";
+        maskToggle.style.background = "#7aa2ff";
+        render();
+      } else {
+        const attempt = prompt("Enter your 4-digit PIN to unmask:");
+        if (attempt === pin) {
+          masked = false;
+          maskToggle.textContent = "🔒 Mask Cards";
+          maskToggle.style.background = "#ffaf3b";
+          render();
+        } else {
+          alert("Incorrect PIN!");
+        }
+      }
+    };
+
+    btnApply.onclick = () => {
+      const v = Number(totalSel.value);
+      if (![2,3,4,5].includes(v)) return alert("Pick 2–5");
+      socket.emit("setTotalCards", v);
+    };
+    btnUndo.onclick = () => socket.emit("undo");
+    btnRestart.onclick = () => {
+      if (confirm("Restart game and clear all cards?")) socket.emit("restartGame");
+    };
+
+    socket.on("updateGame", s => {
+      state = s;
+      if (Number(totalSel.value) !== (s.totalCards || 0))
+        totalSel.value = s.totalCards || 0;
+      render();
+    });
+
+    socket.on("forceLogout", () => {
+      alert("Admin has reset all sessions. Logging out.");
+      window.location.href = "/logout";
+    });
+
+    buildPicker();
+  </script>
+</body>
+</html>

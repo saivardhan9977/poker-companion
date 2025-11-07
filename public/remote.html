@@ -1,0 +1,115 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Remote Player</title>
+  <style>
+    body{font-family:sans-serif;background:#0e1328;color:#e8ecff;margin:0;padding:16px}
+    h2,h3{text-align:center;margin-top:10px}
+    .section{border-radius:12px;padding:12px;margin-top:10px}
+    .handSection{background:#1b2150}
+    .tableSection{background:#121734;border:2px solid #3a4bb5}
+    .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+    .card{background:#161b3a;padding:14px 18px;border-radius:10px;text-align:center;
+          cursor:grab;user-select:none;min-width:70px;font-size:1.2em;transition:0.2s}
+    .drag-over{outline:3px dashed #00c6ff}
+  </style>
+</head>
+<body>
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <b>Logged in as Remote Player</b>
+    <a href="/logout" style="color:#9fb4ff">Logout</a>
+  </div>
+
+  <div class="section handSection">
+    <h2>Your Hand (drag to reorder)</h2>
+    <div id="hand" class="row"></div>
+  </div>
+
+  <div class="section tableSection">
+    <h3>Table (drag to reorder)</h3>
+    <div id="table" class="row"></div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    let state={totalCards:0,remoteHand:[],tableCards:[]};
+    const handDiv=document.getElementById("hand");
+    const tableDiv=document.getElementById("table");
+
+    function render(){
+      handDiv.innerHTML="";
+      tableDiv.innerHTML="";
+      const hand = state.remoteHand || Array(state.totalCards||0).fill("—");
+      hand.forEach((c,i)=>{
+        const el=document.createElement("div");
+        el.className="card";
+        el.textContent=c||"—";
+        el.draggable=true;
+        el.dataset.index=i;
+        el.dataset.type="hand";
+        attachDrag(el);
+        handDiv.appendChild(el);
+      });
+
+      for(let i=0;i<5;i++){
+        const c=state.tableCards[i]||"—";
+        const el=document.createElement("div");
+        el.className="card";
+        el.textContent=c;
+        el.draggable=true;
+        el.dataset.index=i;
+        el.dataset.type="table";
+        attachDrag(el);
+        tableDiv.appendChild(el);
+      }
+    }
+
+    function attachDrag(el){
+      el.addEventListener("dragstart",ev=>{
+        ev.dataTransfer.setData("text/plain", JSON.stringify({
+          fromType: el.dataset.type,
+          from: el.dataset.index
+        }));
+      });
+      el.addEventListener("dragover",ev=>{
+        ev.preventDefault();
+        el.classList.add("drag-over");
+      });
+      el.addEventListener("dragleave",()=>el.classList.remove("drag-over"));
+      el.addEventListener("drop",ev=>{
+        ev.preventDefault();
+        const data=JSON.parse(ev.dataTransfer.getData("text/plain"));
+        const toType=el.dataset.type;
+        const to=Number(el.dataset.index);
+        el.classList.remove("drag-over");
+        reorder(data.fromType,data.from,toType,to);
+      });
+    }
+
+    function reorder(fromType,from,toType,to){
+      let hand=[...state.remoteHand];
+      let table=[...state.tableCards];
+      if(fromType===toType){
+        const arr=(fromType==="hand")?hand:table;
+        const moved=arr.splice(from,1)[0];
+        arr.splice(to,0,moved);
+      }
+      socket.emit("reorderHand",{hand,table});
+    }
+
+    socket.on("updateGame",s=>{
+      state=s;
+      if(!state.remoteHand) state.remoteHand = Array(state.totalCards||0).fill("—");
+      render();
+    });
+
+    socket.on("forceLogout",()=>{
+      alert("Admin has reset all sessions. Logging out.");
+      window.location.href="/logout";
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Player View (Table Only)</title>
+  <style>
+    body{font-family:sans-serif;background:#0e1328;color:#e8ecff;margin:0;padding:16px}
+    .grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:10px}
+    .slot{background:#161b3a;padding:12px;border-radius:10px;text-align:center;min-height:54px}
+  </style>
+</head>
+<body>
+  <div style="display:flex;gap:10px;align-items:center">
+    <b>Logged in as Viewer (Table only)</b>
+    <a href="/logout" style="color:#9fb4ff">Logout</a>
+  </div>
+
+  <h2>Table (5 community cards)</h2>
+  <div id="table" class="grid"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const tableDiv = document.getElementById("table");
+    socket.on("updateGame", s=>{
+      tableDiv.innerHTML = "";
+      for (let i=0;i<5;i++){
+        const v = s.tableCards[i] || "—";
+        const d = document.createElement("div");
+        d.className = "slot";
+        d.textContent = v;
+        tableDiv.appendChild(d);
+      }
+    });
+  </script>
+</body>
+</html>
